@@ -291,7 +291,9 @@ fn decode(payload: &str) -> Result<Case, StoreError> {
     for e in snapshot.evidence {
         let mut item = Evidence::new(&e.id, &e.source_ref, &e.origin_group, e.direction)?;
         item.status = e.status;
-        c.add_evidence(item)?;
+        if c.evidence.insert(item.id.clone(), item).is_some() {
+            return Err(StoreError::InvalidSnapshot);
+        }
     }
     for i in snapshot.issues {
         let mut item = Issue::new(&i.id, &i.question, &i.criterion, i.axis, i.weight, i.min_origins)?;
@@ -299,7 +301,9 @@ fn decode(payload: &str) -> Result<Case, StoreError> {
         item.linked = i.linked;
         item.accepted_basis = i.accepted_basis;
         item.decision_note = i.decision_note;
-        c.add_issue(item)?;
+        if c.issues.insert(item.id.clone(), item).is_some() {
+            return Err(StoreError::InvalidSnapshot);
+        }
     }
     for r in snapshot.reviews {
         c.record_review(Review { issue_id: r.issue_id, date: r.date, scope: r.scope, outcome: r.outcome })?;

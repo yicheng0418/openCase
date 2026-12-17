@@ -138,3 +138,16 @@ fn inconsistent_saved_state_is_rejected_on_read() {
     raw.execute("UPDATE case_state SET payload=json_set(payload,'$.lifecycle','Resolved') WHERE id='C'", []).unwrap();
     assert!(matches!(s.get("C"), Err(StoreError::InvalidSnapshot)));
 }
+
+#[test]
+fn copied_verified_issue_cannot_bypass_review_in_another_case() {
+    let mut s = Store::open(":memory:").unwrap();
+    verified(&mut s);
+    let v = s.get("C").unwrap();
+    let copied = v.case.issues().next().unwrap().clone();
+    s.create("C2", "Another synthetic case").unwrap();
+    assert!(matches!(s.apply("C2", 1, Command::AddIssue(copied)),
+        Err(StoreError::Core(Error::InvalidInput))));
+    assert_eq!(s.get("C2").unwrap().revision, 1);
+    assert_eq!(s.audit("C2").unwrap().len(), 1);
+}

@@ -134,6 +134,11 @@ impl Case {
 
     pub fn add_issue(&mut self, issue: Issue) -> Result<(), Error> {
         if self.issues.contains_key(&issue.id) { return Err(Error::DuplicateId); }
+        // A cloned decision from another case cannot act as a new issue.
+        if issue.state != State::Unknown || !issue.linked.is_empty() ||
+            !issue.accepted_basis.is_empty() || issue.decision_note.is_some() {
+            return Err(Error::InvalidInput);
+        }
         self.issues.insert(issue.id.clone(), issue);
         self.reopen_if_resolved();
         Ok(())
@@ -141,6 +146,7 @@ impl Case {
 
     pub fn add_evidence(&mut self, evidence: Evidence) -> Result<(), Error> {
         if self.evidence.contains_key(&evidence.id) { return Err(Error::DuplicateId); }
+        if evidence.status != EvidenceStatus::Pending { return Err(Error::InvalidInput); }
         self.evidence.insert(evidence.id.clone(), evidence);
         Ok(())
     }
