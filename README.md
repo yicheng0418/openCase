@@ -37,7 +37,7 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 2C（2026-12-17）：Phase 2B 累计49项测试已通过 CI。新增固定 HTTPS 端点准入、默认关闭的网络预览、限速预算及响应边界；新测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
+Phase 2D（2026-12-17）：Phase 2C 累计58项测试已通过 CI。新增合成 RSS/Atom/JSON 公告安全解析及待核验事项规则提取；新增测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
 
 - [Phase 1A 实现记录](docs/PHASE-1A.md)
 - [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
@@ -45,6 +45,7 @@ Phase 2C（2026-12-17）：Phase 2B 累计49项测试已通过 CI。新增固定
 - [Phase 2A 适配器及 AI 上下文协议](docs/PHASE-2A.md)
 - [Phase 2B AI 原生上下文接口](docs/PHASE-2B.md)
 - [Phase 2C 安全信息源网关](docs/PHASE-2C.md)
+- [Phase 2D 内容解析与事项提取](docs/PHASE-2D.md)
 - [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
 
