@@ -12,3 +12,5 @@ jobs:
       - run: rustup update stable
       - run: cargo test
       - run: cargo run --bin opencase-demo
+      - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite init-demo
+      - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite show DEMO-001

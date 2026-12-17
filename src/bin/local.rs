@@ -1,0 +1,39 @@
+use opencase_core::{storage::{Command, Store, StoreError}, Axis, Issue};
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("Local workspace command failed: {err:?}");
+        std::process::exit(1);
+    }
+}
+fn run() -> Result<(), StoreError> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 3 {
+        eprintln!("Usage: opencase-local <database> <init-demo|list|show> [case-id]");
+        return Ok(());
+    }
+    let mut store = Store::open(&args[1])?;
+    match args[2].as_str() {
+        "init-demo" => {
+            let v = store.create("DEMO-001", "Synthetic repair case")?;
+            store.apply("DEMO-001", v.revision, Command::AddIssue(
+                Issue::new("F1", "Was a notice issued?", "Synthetic notice verified", Axis::Fact, 1, 1)?))?;
+            store.apply("DEMO-001", 2, Command::AddIssue(
+                Issue::new("D1", "Was repair completed?", "Synthetic completion record verified", Axis::Disposition, 1, 1)?))?;
+            println!("Created synthetic workspace case DEMO-001.");
+        }
+        "list" => for id in store.list_ids()? { println!("{id}"); },
+        "show" if args.len() == 4 => {
+            let v = store.get(&args[3])?;
+            println!("{} | revision {} | {:?}", v.case.title(), v.revision, v.case.lifecycle());
+            for axis in [Axis::Fact, Axis::Disposition] {
+                let p = v.case.progress(axis);
+                println!("{axis:?}: {:?}% ({}/{}, unknown={})", p.percent(),
+                    p.verified_weight, p.applicable_weight, p.unknown_count);
+            }
+            for i in v.case.issues() { println!("{} {:?} {}", i.id(), i.state(), i.question()); }
+        }
+        _ => eprintln!("Unknown command or missing case ID."),
+    }
+    Ok(())
+}

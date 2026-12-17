@@ -37,5 +37,9 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 0 — 设计阶段（2026-12-17）。上述功能为规划，尚未实现或经过部署测试。拟采用 Rust、SQLite、Tauri、React/TypeScript；拟采用 Apache-2.0，正式许可证待确认。法律设计仅为工程草案，不构成法律意见或合规保证，真实数据接入及公开发布前须进行专项审查。
+Phase 1B（2026-12-17）：Phase 1A 内存核心及 11 项测试已通过 CI；SQLite 持久化、最小审计、证据删除与本地命令行原型已提交，新测试以 Actions 结果为准。其余联网、AI、法律规则与桌面看板仍为规划。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。只使用合成或合法授权样本，不用于真实事件调查或发布。法律设计不构成法律意见或合规保证。
+
+- [Phase 1A 实现记录](docs/PHASE-1A.md)
+- [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
+- [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
