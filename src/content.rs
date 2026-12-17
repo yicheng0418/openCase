@@ -4,6 +4,7 @@ use crate::{storage::Command, Axis, Issue};
 use roxmltree::{Document, Node, ParsingOptions};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
 
 pub const MAX_INPUT: usize = 128 * 1024;
 pub const MAX_NODES: u32 = 4096;
@@ -44,6 +45,25 @@ struct Material {
     title: String,
     statement: String,
 }
+/// Fingerprint of normalized title and statement, not raw document bytes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Anchor {
+    reference: String,
+    digest: String,
+}
+impl Anchor {
+    pub fn reference(&self) -> &str { &self.reference }
+    pub fn digest(&self) -> &str { &self.digest }
+}
+fn anchor(m: &Material) -> Anchor {
+    let mut h = Sha256::new();
+    h.update(b"opencase-normalized-material-v1\0");
+    for field in [&m.title, &m.statement] {
+        h.update((field.len() as u64).to_be_bytes());
+        h.update(field.as_bytes());
+    }
+    Anchor { reference: m.reference.clone(), digest: format!("{:x}", h.finalize()) }
+}
 /// Local-only batch, intentionally not Serialize. Full normalized text is not
 /// emitted as an AI context packet. Fixture identity is caller-declared.
 #[derive(Debug)]
@@ -57,6 +77,7 @@ impl Batch {
     pub fn is_empty(&self) -> bool { self.materials.is_empty() }
     pub fn format(&self) -> Format { self.format }
     pub fn fixture(&self) -> &str { &self.fixture }
+    pub fn anchors(&self) -> Vec<Anchor> { self.materials.iter().map(anchor).collect() }
     pub fn title(&self, index: usize) -> Option<&str> {
         self.materials.get(index).map(|m| m.title.as_str())
     }
@@ -157,6 +178,12 @@ pub fn parse(fixture:&str,format:Format,bytes:&[u8])->Result<Batch,ContentError>
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum IssueKind { InvestigationResult, Rectification, Compensation, Recall, Acceptance }
+impl IssueKind {
+    pub(crate) fn key(self) -> &'static str { match self {
+        Self::InvestigationResult => "investigation", Self::Rectification => "rectification",
+        Self::Compensation => "compensation", Self::Recall => "recall", Self::Acceptance => "acceptance",
+    } }
+}
 
 struct Rule { kind:IssueKind, phrases:&'static [&'static str], question:&'static str, criterion:&'static str }
 const RULES:&[Rule]=&[
@@ -175,6 +202,7 @@ const RULES:&[Rule]=&[
 pub struct Candidate {
     kind:IssueKind,
     reference:String,
+    anchor:Anchor,
     rule_version:u32,
     // Only the matched fixed phrase, not surrounding full text.
     matched_phrase:String,
@@ -186,6 +214,7 @@ impl Candidate {
     pub fn kind(&self)->IssueKind { self.kind }
     pub fn reference(&self)->&str { &self.reference }
     pub fn question(&self)->&str { &self.question }
+    pub fn anchor(&self)->&Anchor { &self.anchor }
     /// Explicit human confirmation is required at the workflow boundary.
     /// A confirmed candidate creates an Unknown issue, not accepted evidence.
     pub fn propose(&self,issue_id:&str,confirmed:bool)->Result<Command,ContentError>{
@@ -212,7 +241,7 @@ pub fn discover(batch:&Batch)->Vec<Candidate>{
                 if seen.contains(&rule.kind) { continue; }
                 if let Some(phrase)=rule.phrases.iter().find(|p|sentence.contains(**p)) {
                     seen.insert(rule.kind);
-                    out.push(Candidate{kind:rule.kind,reference:m.reference.clone(),rule_version:1,
+                    out.push(Candidate{kind:rule.kind,reference:m.reference.clone(),anchor:anchor(m),rule_version:1,
                         matched_phrase:(*phrase).into(),question:rule.question.into(),
                         criterion:rule.criterion.into(),requires_review:true});
                 }

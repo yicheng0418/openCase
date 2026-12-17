@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
@@ -165,8 +165,12 @@ impl Store {
             if objects != 0 { return Err(StoreError::UnsupportedVersion(version)); }
             tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             tx.execute_batch(include_str!("../migrations/002_identity.sql"))?;
+            tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
         } else if version == 1 {
             tx.execute_batch(include_str!("../migrations/002_identity.sql"))?;
+            tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
+        } else if version == 2 {
+            tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
         } else if version != VERSION {
             return Err(StoreError::UnsupportedVersion(version));
         }
@@ -225,6 +229,86 @@ impl Store {
         let response = context::build(&tx, &v.case, cursor, request)?;
         tx.commit().map_err(StoreError::from)?;
         Ok(response)
+    }
+
+    /// Candidate promotion is a single transaction: identity, state, provenance
+    /// and audit either commit together or roll back together.
+    pub(crate) fn promote_candidate(&mut self, case_id: &str, expected: &crate::context::Cursor,
+        candidate: &crate::content::Candidate, issue_id: &str, scope: &str)
+        -> Result<crate::identity::Promotion, crate::identity::IdentityError> {
+        use crate::identity::{IdentityError, Promotion};
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(StoreError::from)?;
+        let mut v = load(&tx, case_id)?.ok_or(StoreError::MissingCase)?;
+        let generation: String = tx.query_row("SELECT generation FROM case_identity WHERE case_id=?1",
+            [case_id], |r| r.get(0)).map_err(StoreError::from)?;
+        if generation != expected.generation || v.revision != expected.revision {
+            return Err(IdentityError::StaleCursor);
+        }
+        check_current(&v.case, legal_guard::unix_now().map_err(StoreError::from)?)?;
+        let anchor = candidate.anchor();
+        let conflict: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM candidate_anchor
+            WHERE case_id=?1 AND source_ref=?2 AND digest<>?3)",
+            params![case_id, anchor.reference(), anchor.digest()], |r| r.get(0)).map_err(StoreError::from)?;
+        if conflict { return Err(IdentityError::ReferenceConflict); }
+        let kind = candidate.kind().key();
+        let existing: Option<String> = tx.query_row("SELECT issue_id FROM candidate_issue
+            WHERE case_id=?1 AND kind=?2 AND scope_key=?3",
+            params![case_id,kind,scope], |r|r.get(0)).optional().map_err(StoreError::from)?;
+        let (actual, created) = match existing {
+            Some(id) => {
+                if !v.case.issues.contains_key(&id) { return Err(IdentityError::Store(StoreError::InvalidSnapshot)); }
+                (id,false)
+            }
+            None => {
+                let cmd = candidate.propose(issue_id,true).map_err(IdentityError::Content)?;
+                if let Command::AddIssue(i) = cmd { v.case.add_issue(i).map_err(StoreError::from)?; }
+                else { return Err(IdentityError::Store(StoreError::InvalidSnapshot)); }
+                tx.execute("INSERT INTO candidate_issue(case_id,kind,scope_key,issue_id)
+                    VALUES(?1,?2,?3,?4)",params![case_id,kind,scope,issue_id]).map_err(StoreError::from)?;
+                (issue_id.to_string(),true)
+            }
+        };
+        let count:i64=tx.query_row("SELECT count(*) FROM candidate_anchor WHERE case_id=?1 AND issue_id=?2",
+            params![case_id,actual],|r|r.get(0)).map_err(StoreError::from)?;
+        let already:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM candidate_anchor WHERE case_id=?1 AND issue_id=?2 AND source_ref=?3)",
+            params![case_id,actual,anchor.reference()],|r|r.get(0)).map_err(StoreError::from)?;
+        if !already && count>=crate::identity::max_origins() as i64{return Err(IdentityError::OriginLimit);}
+        let attached = tx.execute("INSERT INTO candidate_anchor(case_id,issue_id,source_ref,digest)
+            VALUES(?1,?2,?3,?4) ON CONFLICT(case_id,issue_id,source_ref) DO NOTHING",
+            params![case_id,actual,anchor.reference(),anchor.digest()]).map_err(StoreError::from)? == 1;
+        let revision = if created || attached {
+            let next = v.revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
+            let payload = encode(&v.case)?;
+            let n = tx.execute("UPDATE case_state SET revision=?1,payload=?2 WHERE id=?3 AND revision=?4",
+                params![next,payload,case_id,v.revision]).map_err(StoreError::from)?;
+            if n!=1 { return Err(IdentityError::Store(StoreError::InvalidSnapshot)); }
+            append_audit(&tx,case_id,next,if created {"add_issue"} else {"link"})?;
+            next
+        } else { v.revision };
+        tx.commit().map_err(StoreError::from)?;
+        Ok(Promotion{issue_id:actual,revision,created,anchor_added:attached})
+    }
+
+    /// Read current synthetic provenance only; no document bodies or source judgments.
+    pub fn candidate_origins(&self,case_id:&str,expected:&crate::context::Cursor,issue_id:&str)
+        -> Result<Vec<crate::identity::Origin>,crate::identity::IdentityError> {
+        use crate::identity::{IdentityError,Origin};
+        let tx=self.conn.unchecked_transaction().map_err(StoreError::from)?;
+        let v=load(&tx,case_id)?.ok_or(StoreError::MissingCase)?;
+        check_current(&v.case,legal_guard::unix_now().map_err(StoreError::from)?)?;
+        let generation:String=tx.query_row("SELECT generation FROM case_identity WHERE case_id=?1",
+            [case_id],|r|r.get(0)).map_err(StoreError::from)?;
+        if generation!=expected.generation || v.revision!=expected.revision {return Err(IdentityError::StaleCursor);}
+        if !v.case.issues.contains_key(issue_id){return Err(IdentityError::Store(StoreError::Core(Error::UnknownIssue)));}
+        let out={
+            let mut stmt=tx.prepare("SELECT source_ref,digest FROM candidate_anchor WHERE case_id=?1 AND issue_id=?2
+                ORDER BY source_ref").map_err(StoreError::from)?;
+            let rows=stmt.query_map(params![case_id,issue_id],|r|Ok(Origin{reference:r.get(0)?,digest:r.get(1)?}))
+                .map_err(StoreError::from)?;
+            rows.collect::<Result<Vec<_>,_>>().map_err(StoreError::from)?
+        };
+        tx.commit().map_err(StoreError::from)?;
+        Ok(out)
     }
 
     /// A failed command, stale revision or failed audit insert rolls back everything.

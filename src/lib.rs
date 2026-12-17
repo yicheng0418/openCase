@@ -9,6 +9,7 @@ pub mod adapter;
 pub mod context;
 pub mod source_gateway;
 pub mod content;
+pub mod identity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Axis { Fact, Disposition }
