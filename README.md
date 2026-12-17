@@ -37,7 +37,7 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 3A（2026-12-17）：Phase 2D 累计69项测试已通过 CI。新增标准化材料指纹、保守事件关联建议、人工确认候选工作区及事务性来源锚点；新增测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
+Phase 3B（2026-12-17）：Phase 3A 累计80项测试已通过 CI。新增受约束的语义提供器接口、原文区间校验、候选姿态及关联建议；本轮测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
 
 - [Phase 1A 实现记录](docs/PHASE-1A.md)
 - [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
@@ -47,6 +47,7 @@ Phase 3A（2026-12-17）：Phase 2D 累计69项测试已通过 CI。新增标准
 - [Phase 2C 安全信息源网关](docs/PHASE-2C.md)
 - [Phase 2D 内容解析与事项提取](docs/PHASE-2D.md)
 - [Phase 3A 事件身份与候选工作区](docs/PHASE-3A.md)
+- [Phase 3B 受约束语义识别](docs/PHASE-3B.md)
 - [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
 

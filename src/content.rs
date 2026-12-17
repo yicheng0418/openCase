@@ -78,6 +78,10 @@ impl Batch {
     pub fn format(&self) -> Format { self.format }
     pub fn fixture(&self) -> &str { &self.fixture }
     pub fn anchors(&self) -> Vec<Anchor> { self.materials.iter().map(anchor).collect() }
+    /// Local synthetic material only. Not exposed to an external model by default.
+    pub(crate) fn semantic_material(&self, index: usize) -> Option<(Anchor, &str, &str)> {
+        self.materials.get(index).map(|m| (anchor(m),m.title.as_str(),m.statement.as_str()))
+    }
     pub fn title(&self, index: usize) -> Option<&str> {
         self.materials.get(index).map(|m| m.title.as_str())
     }
@@ -176,7 +180,7 @@ pub fn parse(fixture:&str,format:Format,bytes:&[u8])->Result<Batch,ContentError>
     Ok(Batch{format,fixture:fixture.into(),materials})
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum IssueKind { InvestigationResult, Rectification, Compensation, Recall, Acceptance }
 impl IssueKind {
     pub(crate) fn key(self) -> &'static str { match self {
@@ -215,6 +219,14 @@ impl Candidate {
     pub fn reference(&self)->&str { &self.reference }
     pub fn question(&self)->&str { &self.question }
     pub fn anchor(&self)->&Anchor { &self.anchor }
+    /// A semantic suggestion uses the same fixed question/criterion templates as
+    /// deterministic discovery. Model free text is never written into an issue.
+    pub(crate) fn semantic(kind:IssueKind, anchor:Anchor)->Self {
+        let rule=RULES.iter().find(|r|r.kind==kind).expect("all issue kinds have a template");
+        Self{kind,reference:anchor.reference.clone(),anchor,rule_version:2,
+            matched_phrase:"semantic-review-required".into(),question:rule.question.into(),
+            criterion:rule.criterion.into(),requires_review:true}
+    }
     /// Explicit human confirmation is required at the workflow boundary.
     /// A confirmed candidate creates an Unknown issue, not accepted evidence.
     pub fn propose(&self,issue_id:&str,confirmed:bool)->Result<Command,ContentError>{
