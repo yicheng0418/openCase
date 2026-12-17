@@ -2,12 +2,13 @@
 //! This is a prototype for synthetic or authorized fixtures, not a compliance certification.
 
 use super::*;
+use crate::legal_guard::{self, AdmissionRequest, AdmissionRecord, RdvpChecklist, RdvpRecord, PolicyError};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
 const VERSION: i64 = 1;
-const SNAPSHOT_VERSION: u32 = 1;
+const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -21,12 +22,17 @@ pub enum StoreError {
     StaleRevision { expected: i64, actual: i64 },
     RevisionOverflow,
     UnsupportedJournal,
+    Policy(PolicyError),
+    RetentionReviewRequired,
 }
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self { Self::Sql(e) }
 }
 impl From<serde_json::Error> for StoreError {
     fn from(e: serde_json::Error) -> Self { Self::Codec(e) }
+}
+impl From<PolicyError> for StoreError {
+    fn from(e: PolicyError) -> Self { Self::Policy(e) }
 }
 impl From<Error> for StoreError {
     fn from(e: Error) -> Self { Self::Core(e) }
@@ -49,22 +55,23 @@ pub struct AuditEntry {
 #[derive(Debug)]
 pub enum Command {
     AddIssue(Issue),
-    AddEvidence(Evidence),
+    AddEvidence { evidence: Evidence, request: AdmissionRequest },
     Link { issue: String, evidence: String },
     Accept { evidence: String, note: String },
-    Verify { issue: String, basis: Vec<String>, note: String },
+    Verify { issue: String, basis: Vec<String>, note: String, checklist: RdvpChecklist },
     MarkUnverified { issue: String, state: State, note: String },
     NotApplicable { issue: String, rationale: String },
     Review(Review),
     Withdraw { evidence: String, reason: String },
     EraseEvidence { evidence: String },
+    PurgeExpired,
     Close,
 }
 impl Command {
     fn action(&self) -> &'static str {
         match self {
             Self::AddIssue(_) => "add_issue",
-            Self::AddEvidence(_) => "add_evidence",
+            Self::AddEvidence { .. } => "add_evidence",
             Self::Link { .. } => "link",
             Self::Accept { .. } => "accept",
             Self::Verify { .. } => "verify",
@@ -72,27 +79,47 @@ impl Command {
             Self::NotApplicable { .. } => "not_applicable",
             Self::Review(_) => "review",
             Self::Withdraw { .. } => "withdraw",
-            Self::EraseEvidence { .. } => "erase_evidence",
+            Self::EraseEvidence { .. } | Self::PurgeExpired => "erase_evidence",
             Self::Close => "close",
         }
     }
-    fn apply(self, c: &mut Case) -> Result<(), Error> {
-        match self {
+    fn apply(self, c: &mut Case, now: u64) -> Result<(), StoreError> {
+        let result = match self {
             Self::AddIssue(i) => c.add_issue(i),
-            Self::AddEvidence(e) => c.add_evidence(e),
+            Self::AddEvidence { evidence, request } => {
+                let record = legal_guard::admit(&evidence.source_ref, &request, now)?;
+                let id = evidence.id.clone();
+                c.add_evidence(evidence)?;
+                c.evidence.get_mut(&id).ok_or(Error::UnknownEvidence)?.admission = Some(record);
+                Ok(())
+            }
             Self::Link { issue, evidence } => c.link_evidence(&issue, &evidence),
             Self::Accept { evidence, note } => c.accept_evidence(&evidence, &note),
-            Self::Verify { issue, basis, note } => {
+            Self::Verify { issue, basis, note, checklist } => {
+                let record = legal_guard::review(checklist, now)?;
                 let ids: Vec<&str> = basis.iter().map(String::as_str).collect();
-                c.verify(&issue, &ids, &note)
+                c.verify(&issue, &ids, &note)?;
+                c.issues.get_mut(&issue).ok_or(Error::UnknownIssue)?.rdvp = Some(record);
+                Ok(())
             }
             Self::MarkUnverified { issue, state, note } => c.mark_unverified(&issue, state, &note),
             Self::NotApplicable { issue, rationale } => c.mark_not_applicable(&issue, &rationale),
             Self::Review(r) => c.record_review(r),
             Self::Withdraw { evidence, reason } => c.withdraw_evidence(&evidence, &reason),
             Self::EraseEvidence { evidence } => erase_evidence(c, &evidence),
+            Self::PurgeExpired => {
+                let expired: Vec<String> = c.evidence.values().filter(|e| !is_current(e, now))
+                    .map(|e| e.id.clone()).collect();
+                for id in expired { erase_evidence(c, &id)?; }
+                // A legacy decision without the structured review cannot remain verified.
+                let legacy: Vec<String> = c.issues.values().filter(|i| i.state == State::Verified && i.rdvp.is_none())
+                    .map(|i| i.id.clone()).collect();
+                for id in legacy { c.mark_unverified(&id, State::Unknown, "Legacy review requires reassessment")?; }
+                Ok(())
+            }
             Self::Close => c.close(),
-        }
+        };
+        Ok(result?)
     }
 }
 
@@ -107,6 +134,7 @@ fn erase_evidence(c: &mut Case, id: &str) -> Result<(), Error> {
         let basis = issue.accepted_basis.contains(id);
         if linked || basis {
             issue.accepted_basis.clear();
+            issue.rdvp = None;
             issue.decision_note = None;
             issue.state = State::Unknown;
             affected.insert(issue.id.clone());
@@ -156,7 +184,9 @@ impl Store {
     }
 
     pub fn get(&self, id: &str) -> Result<VersionedCase, StoreError> {
-        load(&self.conn, id)?.ok_or(StoreError::MissingCase)
+        let v = load(&self.conn, id)?.ok_or(StoreError::MissingCase)?;
+        check_current(&v.case, legal_guard::unix_now()?)?;
+        Ok(v)
     }
 
     pub fn list_ids(&self) -> Result<Vec<String>, StoreError> {
@@ -180,8 +210,14 @@ impl Store {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut current = load(&tx, id)?.ok_or(StoreError::MissingCase)?;
         check_revision(expected, current.revision)?;
+        let now = legal_guard::unix_now()?;
+        if !matches!(&command, Command::PurgeExpired | Command::EraseEvidence { .. }) {
+            check_current(&current.case, now)?;
+        }
         let action = command.action();
-        command.apply(&mut current.case)?;
+        command.apply(&mut current.case, now)?;
+        // A partial erasure of a blocked case must not return remaining expired data.
+        check_current(&current.case, now)?;
         let next = current.revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
         let payload = encode(&current.case)?;
         let n = tx.execute("UPDATE case_state SET revision=?1,payload=?2 WHERE id=?3 AND revision=?4",
@@ -251,12 +287,14 @@ struct IssueRow {
     id: String, question: String, criterion: String, axis: Axis, weight: u32,
     min_origins: usize, state: State, linked: BTreeSet<String>,
     accepted_basis: BTreeSet<String>, decision_note: Option<String>,
+    #[serde(default)] rdvp: Option<RdvpRecord>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EvidenceRow {
     id: String, source_ref: String, origin_group: String,
     direction: Direction, status: EvidenceStatus,
+    #[serde(default)] admission: Option<AdmissionRecord>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -271,11 +309,11 @@ fn encode(c: &Case) -> Result<String, StoreError> {
             id: i.id.clone(), question: i.question.clone(), criterion: i.criterion.clone(),
             axis: i.axis, weight: i.weight, min_origins: i.min_origins, state: i.state,
             linked: i.linked.clone(), accepted_basis: i.accepted_basis.clone(),
-            decision_note: i.decision_note.clone(),
+            decision_note: i.decision_note.clone(), rdvp: i.rdvp.clone(),
         }).collect(),
         evidence: c.evidence.values().map(|e| EvidenceRow {
             id: e.id.clone(), source_ref: e.source_ref.clone(), origin_group: e.origin_group.clone(),
-            direction: e.direction, status: e.status,
+            direction: e.direction, status: e.status, admission: e.admission.clone(),
         }).collect(),
         reviews: c.reviews.iter().map(|r| ReviewRow {
             issue_id: r.issue_id.clone(), date: r.date.clone(), scope: r.scope.clone(), outcome: r.outcome,
@@ -286,11 +324,14 @@ fn encode(c: &Case) -> Result<String, StoreError> {
 
 fn decode(payload: &str) -> Result<Case, StoreError> {
     let snapshot: Snapshot = serde_json::from_str(payload)?;
-    if snapshot.version != SNAPSHOT_VERSION { return Err(StoreError::InvalidSnapshot); }
+    if snapshot.version != 1 && snapshot.version != SNAPSHOT_VERSION { return Err(StoreError::InvalidSnapshot); }
+    let legacy = snapshot.version == 1;
     let mut c = Case::new(&snapshot.id, &snapshot.title)?;
     for e in snapshot.evidence {
         let mut item = Evidence::new(&e.id, &e.source_ref, &e.origin_group, e.direction)?;
         item.status = e.status;
+        if !legacy && e.admission.is_none() { return Err(StoreError::InvalidSnapshot); }
+        item.admission = if legacy { None } else { e.admission };
         if c.evidence.insert(item.id.clone(), item).is_some() {
             return Err(StoreError::InvalidSnapshot);
         }
@@ -301,6 +342,8 @@ fn decode(payload: &str) -> Result<Case, StoreError> {
         item.linked = i.linked;
         item.accepted_basis = i.accepted_basis;
         item.decision_note = i.decision_note;
+        if !legacy && item.state == State::Verified && i.rdvp.is_none() { return Err(StoreError::InvalidSnapshot); }
+        item.rdvp = if legacy { None } else { i.rdvp };
         if c.issues.insert(item.id.clone(), item).is_some() {
             return Err(StoreError::InvalidSnapshot);
         }
@@ -314,14 +357,20 @@ fn decode(payload: &str) -> Result<Case, StoreError> {
 }
 
 fn validate(c: &Case) -> Result<(), StoreError> {
+    for e in c.evidence.values() {
+        if let Some(a) = &e.admission {
+            if !a.valid_for(&e.source_ref) { return Err(StoreError::InvalidSnapshot); }
+        }
+    }
     for i in c.issues.values() {
         if i.linked.iter().any(|id| !c.evidence.contains_key(id)) {
             return Err(StoreError::InvalidSnapshot);
         }
         if i.state != State::Verified {
-            if !i.accepted_basis.is_empty() { return Err(StoreError::InvalidSnapshot); }
+            if !i.accepted_basis.is_empty() || i.rdvp.is_some() { return Err(StoreError::InvalidSnapshot); }
             continue;
         }
+        if i.rdvp.as_ref().is_some_and(|r| !r.valid()) { return Err(StoreError::InvalidSnapshot); }
         if i.decision_note.as_ref().map_or(true, |s| s.trim().is_empty()) {
             return Err(StoreError::InvalidSnapshot);
         }
@@ -343,6 +392,18 @@ fn validate(c: &Case) -> Result<(), StoreError> {
         (!c.issues.values().any(|i| i.state == State::Verified) ||
          c.issues.values().any(|i| !matches!(i.state, State::Verified | State::NotApplicable))) {
         return Err(StoreError::InvalidSnapshot);
+    }
+    Ok(())
+}
+
+fn is_current(e: &Evidence, now: u64) -> bool {
+    e.admission.as_ref().is_some_and(|a| a.valid_for(&e.source_ref) && a.current(now))
+}
+fn check_current(c: &Case, now: u64) -> Result<(), StoreError> {
+    if c.evidence.values().any(|e| !is_current(e, now)) ||
+        c.issues.values().any(|i| i.state == State::Verified &&
+            !i.rdvp.as_ref().is_some_and(|r| r.valid() && r.reviewed_at() <= now)) {
+        return Err(StoreError::RetentionReviewRequired);
     }
     Ok(())
 }

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod storage;
+pub mod legal_guard;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Axis { Fact, Disposition }
@@ -37,6 +38,7 @@ pub struct Evidence {
     origin_group: String,
     direction: Direction,
     status: EvidenceStatus,
+    admission: Option<legal_guard::AdmissionRecord>,
 }
 
 impl Evidence {
@@ -46,7 +48,7 @@ impl Evidence {
             return Err(Error::InvalidInput);
         }
         Ok(Self { id: id.into(), source_ref: source_ref.into(),
-            origin_group: origin_group.into(), direction, status: EvidenceStatus::Pending })
+            origin_group: origin_group.into(), direction, status: EvidenceStatus::Pending, admission: None })
     }
     pub fn id(&self) -> &str { &self.id }
     pub fn source_ref(&self) -> &str { &self.source_ref }
@@ -65,6 +67,7 @@ pub struct Issue {
     linked: BTreeSet<String>,
     accepted_basis: BTreeSet<String>,
     decision_note: Option<String>,
+    rdvp: Option<legal_guard::RdvpRecord>,
 }
 
 impl Issue {
@@ -76,7 +79,7 @@ impl Issue {
         }
         Ok(Self { id: id.into(), question: question.into(), criterion: criterion.into(),
             axis, weight, min_origins, state: State::Unknown, linked: BTreeSet::new(),
-            accepted_basis: BTreeSet::new(), decision_note: None })
+            accepted_basis: BTreeSet::new(), decision_note: None, rdvp: None })
     }
     pub fn id(&self) -> &str { &self.id }
     pub fn question(&self) -> &str { &self.question }
@@ -136,7 +139,7 @@ impl Case {
         if self.issues.contains_key(&issue.id) { return Err(Error::DuplicateId); }
         // A cloned decision from another case cannot act as a new issue.
         if issue.state != State::Unknown || !issue.linked.is_empty() ||
-            !issue.accepted_basis.is_empty() || issue.decision_note.is_some() {
+            !issue.accepted_basis.is_empty() || issue.decision_note.is_some() || issue.rdvp.is_some() {
             return Err(Error::InvalidInput);
         }
         self.issues.insert(issue.id.clone(), issue);
@@ -146,7 +149,7 @@ impl Case {
 
     pub fn add_evidence(&mut self, evidence: Evidence) -> Result<(), Error> {
         if self.evidence.contains_key(&evidence.id) { return Err(Error::DuplicateId); }
-        if evidence.status != EvidenceStatus::Pending { return Err(Error::InvalidInput); }
+        if evidence.status != EvidenceStatus::Pending || evidence.admission.is_some() { return Err(Error::InvalidInput); }
         self.evidence.insert(evidence.id.clone(), evidence);
         Ok(())
     }
@@ -165,6 +168,7 @@ impl Case {
                 if issue.linked.contains(id) && issue.state == State::Verified {
                     issue.state = State::Unknown;
                     issue.accepted_basis.clear();
+        issue.rdvp = None;
                     issue.decision_note = None;
                     changed = true;
                 }
@@ -182,6 +186,7 @@ impl Case {
         if inserted && conflicts && issue.state == State::Verified {
             issue.state = State::Unknown;
             issue.accepted_basis.clear();
+        issue.rdvp = None;
             issue.decision_note = None;
             self.reopen_if_resolved();
         }
@@ -206,6 +211,7 @@ impl Case {
         let issue = self.issues.get_mut(id).ok_or(Error::UnknownIssue)?;
         issue.state = state;
         issue.accepted_basis.clear();
+        issue.rdvp = None;
         issue.decision_note = Some(note.into());
         self.reopen_if_resolved();
         Ok(())
@@ -217,6 +223,7 @@ impl Case {
         let issue = self.issues.get_mut(id).ok_or(Error::UnknownIssue)?;
         issue.state = State::NotApplicable;
         issue.accepted_basis.clear();
+        issue.rdvp = None;
         issue.decision_note = Some(rationale.into());
         self.reopen_if_resolved();
         Ok(())
@@ -246,6 +253,7 @@ impl Case {
         let issue = self.issues.get_mut(id).ok_or(Error::UnknownIssue)?;
         issue.state = State::Verified;
         issue.accepted_basis = accepted;
+        issue.rdvp = None;
         issue.decision_note = Some(note.into());
         Ok(())
     }
@@ -262,6 +270,7 @@ impl Case {
             if issue.accepted_basis.contains(id) {
                 issue.state = State::Unknown;
                 issue.accepted_basis.clear();
+        issue.rdvp = None;
                 issue.decision_note = Some(reason.into());
                 changed = true;
             }

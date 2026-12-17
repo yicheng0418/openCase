@@ -1,6 +1,19 @@
 use opencase_core::*;
 use opencase_core::storage::*;
 use rusqlite::Connection;
+use opencase_core::legal_guard::*;
+
+fn admission() -> AdmissionRequest {
+    AdmissionRequest { source: SourceKind::Synthetic, access: Access::Confirmed,
+        purpose: Purpose::FixtureTesting, data_class: DataClass::NonPersonal,
+        necessity: Finding::Confirmed, retention_days: 7 }
+}
+fn checklist() -> RdvpChecklist {
+    RdvpChecklist { source_credibility: Finding::Confirmed, disputed_content_investigated: Finding::Confirmed,
+        timeliness_checked: Finding::Confirmed, public_order_considered: Finding::Confirmed,
+        reputation_risk_considered: Finding::Confirmed, verification_capacity_considered: Finding::Confirmed,
+        purpose_confirmed: Finding::Confirmed, privacy_minimized: Finding::Confirmed }
+}
 
 fn issue() -> Issue {
     Issue::new("I", "Synthetic question", "Synthetic criterion", Axis::Fact, 1, 1).unwrap()
@@ -11,12 +24,12 @@ fn setup(s: &mut Store) {
 }
 fn verified(s: &mut Store) {
     setup(s);
-    s.apply("C", 2, Command::AddEvidence(Evidence::new("E", "synthetic:erase-marker",
-        "origin", Direction::Supports).unwrap())).unwrap();
+    s.apply("C", 2, Command::AddEvidence { evidence: Evidence::new("E", "synthetic:erase-marker",
+        "origin", Direction::Supports).unwrap(), request: admission() }).unwrap();
     s.apply("C", 3, Command::Link { issue: "I".into(), evidence: "E".into() }).unwrap();
     s.apply("C", 4, Command::Accept { evidence: "E".into(), note: "fixture".into() }).unwrap();
     s.apply("C", 5, Command::Verify { issue: "I".into(), basis: vec!["E".into()],
-        note: "synthetic:erase-marker".into() }).unwrap();
+        note: "synthetic:erase-marker".into(), checklist: checklist() }).unwrap();
     s.apply("C", 6, Command::Close).unwrap();
 }
 
@@ -150,4 +163,64 @@ fn copied_verified_issue_cannot_bypass_review_in_another_case() {
         Err(StoreError::Core(Error::InvalidInput))));
     assert_eq!(s.get("C2").unwrap().revision, 1);
     assert_eq!(s.audit("C2").unwrap().len(), 1);
+}
+
+#[test]
+fn unapproved_ingestion_is_transactionally_blocked() {
+    let mut s = Store::open(":memory:").unwrap();
+    setup(&mut s);
+    let mut request = admission();
+    request.source = SourceKind::PublicWeb;
+    let e = Evidence::new("E", "https://example.invalid", "origin", Direction::Supports).unwrap();
+    assert!(matches!(s.apply("C", 2, Command::AddEvidence { evidence: e, request }),
+        Err(StoreError::Policy(PolicyError::UnsupportedSource))));
+    assert_eq!(s.get("C").unwrap().revision, 2);
+    assert_eq!(s.audit("C").unwrap().len(), 2);
+}
+
+#[test]
+fn incomplete_rdvp_prevents_completion() {
+    let mut s = Store::open(":memory:").unwrap();
+    setup(&mut s);
+    s.apply("C", 2, Command::AddEvidence { evidence: Evidence::new("E", "synthetic:sample",
+        "origin", Direction::Supports).unwrap(), request: admission() }).unwrap();
+    s.apply("C", 3, Command::Link { issue: "I".into(), evidence: "E".into() }).unwrap();
+    s.apply("C", 4, Command::Accept { evidence: "E".into(), note: "fixture".into() }).unwrap();
+    let mut review = checklist();
+    review.timeliness_checked = Finding::Unknown;
+    assert!(matches!(s.apply("C", 5, Command::Verify { issue: "I".into(), basis: vec!["E".into()],
+        note: "fixture".into(), checklist: review }), Err(StoreError::Policy(PolicyError::IncompleteReview))));
+    assert_eq!(s.get("C").unwrap().case.progress(Axis::Fact).percent(), Some(0.0));
+    assert_eq!(s.audit("C").unwrap().len(), 5);
+}
+
+#[test]
+fn expired_evidence_blocks_read_and_requires_purge() {
+    let path = Temp::new();
+    let mut s = Store::open(&path.0).unwrap();
+    verified(&mut s);
+    let raw = Connection::open(&path.0).unwrap();
+    // Simulate passage of time with an internally consistent historical record.
+    raw.execute("UPDATE case_state SET payload=json_set(payload,'$.evidence[0].admission.admitted_at',0,
+        '$.evidence[0].admission.expires_at',604800) WHERE id='C'", []).unwrap();
+    assert!(matches!(s.get("C"), Err(StoreError::RetentionReviewRequired)));
+    assert!(matches!(s.apply("C", 7, Command::Close), Err(StoreError::RetentionReviewRequired)));
+    let v = s.apply("C", 7, Command::PurgeExpired).unwrap();
+    assert_eq!(v.case.lifecycle(), Lifecycle::Reopened);
+    assert_eq!(v.case.progress(Axis::Fact).percent(), Some(0.0));
+    assert_eq!(s.audit("C").unwrap().last().unwrap().action, "erase_evidence");
+}
+
+#[test]
+fn legacy_snapshot_is_not_silently_grandfathered() {
+    let path = Temp::new();
+    let mut s = Store::open(&path.0).unwrap();
+    verified(&mut s);
+    let raw = Connection::open(&path.0).unwrap();
+    raw.execute("UPDATE case_state SET payload=json_remove(json_set(payload,'$.version',1),
+        '$.evidence[0].admission','$.issues[0].rdvp') WHERE id='C'", []).unwrap();
+    assert!(matches!(s.get("C"), Err(StoreError::RetentionReviewRequired)));
+    let v = s.apply("C", 7, Command::PurgeExpired).unwrap();
+    assert_eq!(v.case.lifecycle(), Lifecycle::Reopened);
+    assert_eq!(v.revision, 8);
 }

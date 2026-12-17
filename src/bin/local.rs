@@ -9,7 +9,7 @@ fn main() {
 fn run() -> Result<(), StoreError> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage: opencase-local <database> <init-demo|list|show> [case-id]");
+        eprintln!("Usage: opencase-local <database> <init-demo|list|show|purge> [case-id]");
         return Ok(());
     }
     let mut store = Store::open(&args[1])?;
@@ -23,6 +23,12 @@ fn run() -> Result<(), StoreError> {
             println!("Created synthetic workspace case DEMO-001.");
         }
         "list" => for id in store.list_ids()? { println!("{id}"); },
+        "purge" if args.len() == 4 => {
+            // Revision metadata remains available even when content is quarantined.
+            let rev = store.audit(&args[3])?.last().map(|a| a.revision).ok_or(StoreError::MissingCase)?;
+            let v = store.apply(&args[3], rev, Command::PurgeExpired)?;
+            println!("Retention cleanup complete; revision {}", v.revision);
+        }
         "show" if args.len() == 4 => {
             let v = store.get(&args[3])?;
             println!("{} | revision {} | {:?}", v.case.title(), v.revision, v.case.lifecycle());
