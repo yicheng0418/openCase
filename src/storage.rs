@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
@@ -164,6 +164,9 @@ impl Store {
                 "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'", [], |r| r.get(0))?;
             if objects != 0 { return Err(StoreError::UnsupportedVersion(version)); }
             tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
+            tx.execute_batch(include_str!("../migrations/002_identity.sql"))?;
+        } else if version == 1 {
+            tx.execute_batch(include_str!("../migrations/002_identity.sql"))?;
         } else if version != VERSION {
             return Err(StoreError::UnsupportedVersion(version));
         }
@@ -178,6 +181,7 @@ impl Store {
         if load(&tx, id)?.is_some() { return Err(StoreError::DuplicateCase); }
         tx.execute("INSERT INTO case_state(id,revision,payload) VALUES(?1,1,?2)",
                    params![id, payload])?;
+        tx.execute("INSERT INTO case_identity(case_id,generation) VALUES(?1,lower(hex(randomblob(16))))", [id])?;
         append_audit(&tx, id, 1, "create")?;
         tx.commit()?;
         Ok(VersionedCase { revision: 1, case })
@@ -202,6 +206,25 @@ impl Store {
             revision: r.get(0)?, action: r.get(1)?, recorded_at: r.get(2)?,
         }))?;
         Ok(rows.collect::<Result<Vec<AuditEntry>, _>>()?)
+    }
+
+    /// One SQLite read transaction binds context, identity and audit metadata
+    /// to the same snapshot. No old evidence bodies are retained.
+    pub(crate) fn context_read(&self, id: &str, request: crate::context::Request)
+        -> Result<crate::context::Response, crate::context::ContextError> {
+        use crate::context::{self, ContextError, Cursor};
+        let tx = self.conn.unchecked_transaction().map_err(StoreError::from)?;
+        let v = load(&tx, id)?.ok_or(StoreError::MissingCase)?;
+        check_current(&v.case, legal_guard::unix_now().map_err(StoreError::from)?)?;
+        let generation: String = tx.query_row("SELECT generation FROM case_identity WHERE case_id=?1",
+            [id], |r| r.get(0)).map_err(StoreError::from)?;
+        if generation.len() != 32 || !generation.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ContextError::Store(StoreError::InvalidSnapshot));
+        }
+        let cursor = Cursor { generation, revision: v.revision };
+        let response = context::build(&tx, &v.case, cursor, request)?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(response)
     }
 
     /// A failed command, stale revision or failed audit insert rolls back everything.

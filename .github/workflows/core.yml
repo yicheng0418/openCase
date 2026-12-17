@@ -14,3 +14,4 @@ jobs:
       - run: cargo run --bin opencase-demo
       - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite init-demo
       - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite show DEMO-001
+      - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite digest DEMO-001

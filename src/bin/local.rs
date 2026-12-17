@@ -1,4 +1,4 @@
-use opencase_core::{storage::{Command, Store, StoreError}, Axis, Issue};
+use opencase_core::{context::{self, Request},storage::{Command, Store, StoreError}, Axis, Issue};
 
 fn main() {
     if let Err(err) = run() {
@@ -9,7 +9,7 @@ fn main() {
 fn run() -> Result<(), StoreError> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage: opencase-local <database> <init-demo|list|show|purge> [case-id]");
+        eprintln!("Usage: opencase-local <database> <init-demo|list|show|purge|digest> [case-id]");
         return Ok(());
     }
     let mut store = Store::open(&args[1])?;
@@ -28,6 +28,12 @@ fn run() -> Result<(), StoreError> {
             let rev = store.audit(&args[3])?.last().map(|a| a.revision).ok_or(StoreError::MissingCase)?;
             let v = store.apply(&args[3], rev, Command::PurgeExpired)?;
             println!("Retention cleanup complete; revision {}", v.revision);
+        }
+        "digest" if args.len() == 4 => {
+            match context::query(&store, &args[3], Request::Digest) {
+                Ok(r) => println!("{}", serde_json::to_string(&r)?),
+                Err(_) => { eprintln!("Context unavailable"); std::process::exit(1); }
+            }
         }
         "show" if args.len() == 4 => {
             let v = store.get(&args[3])?;
