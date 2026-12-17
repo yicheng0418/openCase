@@ -37,7 +37,7 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 2B（2026-12-17）：Phase 2A 累计 40 项测试已通过 CI。新增只读 AI 上下文协议、案件代际标识、分页和增量操作元数据；新增测试以 Actions 结果为准。联网、真实数据接入、AI、完整法律审查与桌面看板仍为规划。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。只使用合成或合法授权样本，不用于真实事件调查或发布。法律设计不构成法律意见或合规保证。
+Phase 2B（2026-12-17）：Phase 2A 累计 40 项测试已通过 CI。新增只读 AI 上下文协议、案件代际标识、分页和增量操作元数据；本阶段累计 49 项测试已通过 CI。联网、真实数据接入、AI、完整法律审查与桌面看板仍为规划。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。只使用合成或合法授权样本，不用于真实事件调查或发布。法律设计不构成法律意见或合规保证。
 
 - [Phase 1A 实现记录](docs/PHASE-1A.md)
 - [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
@@ -46,3 +46,7 @@ Phase 2B（2026-12-17）：Phase 2A 累计 40 项测试已通过 CI。新增只�
 - [Phase 2B AI 原生上下文接口](docs/PHASE-2B.md)
 - [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
+
+## 后续独立研究（暂缓）
+
+通用 AI 外接记忆、增量上下文和 Token 成本优化另立研究分支 `research/ai-context-engine`，在 OpenCase 主项目完成后再启动。详见 [研究备忘录](docs/research/AI-CONTEXT-ENGINE.md)。主线仅保留实现公共事件追踪所必要的 AI 接口，不扩大为通用 AI 基础设施。
