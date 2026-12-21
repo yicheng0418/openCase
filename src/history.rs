@@ -43,9 +43,20 @@ impl Marker{
 }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub struct Window{pub from:u64,pub through:u64}
-#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize)]
 pub struct Plan{from:u64,through:u64,width:u64,sources:Vec<String>,tags:Vec<String>,limit:usize,quiet_seconds:u64}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanWire{from:u64,through:u64,width:u64,sources:Vec<String>,tags:Vec<String>,limit:usize,quiet_seconds:u64}
+impl<'de> Deserialize<'de> for Plan{
+    fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        let p=PlanWire::deserialize(d)?;
+        let sources:Vec<_>=p.sources.iter().map(String::as_str).collect();
+        let tags:Vec<_>=p.tags.iter().map(String::as_str).collect();
+        Self::new(p.from,p.through,p.width,&sources,&tags,p.limit,p.quiet_seconds)
+            .map_err(|_|serde::de::Error::custom("invalid history plan"))
+    }
+}
 impl Plan{
     /// Range is inclusive. Window width is elapsed seconds, not a calendar month.
     pub fn new(from:u64,through:u64,width:u64,sources:&[&str],tags:&[&str],limit:usize,quiet_seconds:u64)
@@ -96,6 +107,7 @@ pub fn scan(session:&mut Session,plan:&Plan,catalog:&[Marker])->Result<Report,Hi
     if catalog.len()>MAX_MARKERS{return Err(HistoryError::TooLarge);}
     let mut known=BTreeMap::new();
     for marker in catalog{
+        Marker::new(&marker.reference,&marker.event_key,&marker.scope_key,marker.kind,marker.role,marker.published_at,marker.incident_at)?;
         if known.insert(marker.reference.as_str(),marker).is_some(){return Err(HistoryError::DuplicateMarker);}
     }
     let sources:Vec<&str>=plan.sources.iter().map(String::as_str).collect();

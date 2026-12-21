@@ -67,7 +67,7 @@ fn validate(s:&Snapshot)->Result<(),JournalError>{
             RetrievalStatus::Truncated=>c.returned==p.limit&&c.matched.is_some_and(|n|n>c.returned&&n<=adapter::MAX_FIXTURES),
             _=>c.returned==0&&c.matched.is_none(),
         };
-        if !counts||c.source_id!=id||c.returned>p.limit||r.complete_cells!=usize::from(complete(c.status))
+        if !counts||c.source_id!=id||c.returned>p.limit||r.complete_cells!=(if complete(c.status){1}else{0})
             ||r.unclassified_hits!=r.windows[0].unclassified_hits
             ||r.markers.len().checked_add(r.unclassified_hits)!=Some(c.returned){return Err(JournalError::InvalidSnapshot);}
         let mut seen=BTreeSet::new();

@@ -80,3 +80,20 @@ fn conflicting_catalog_rolls_back_step(){
     assert!(j.step("B",&v.cursor,0,&mut session(Availability::Ready,"synthetic:x"),&[bad]).is_err());
     let after=j.get("B").unwrap();assert_eq!(after.cursor,v.cursor);assert_eq!(after.attempted_cells,0);
 }
+
+#[test]
+fn invalid_serialized_plan_never_constructs(){
+    let mut raw=serde_json::to_value(plan()).unwrap();raw["width"]=0.into();
+    assert!(serde_json::from_value::<Plan>(raw).is_err());
+}
+#[test]
+fn expiry_blocks_reads_and_allows_purge(){
+    let p=std::env::temp_dir().join(format!("opencase-history-expiry-{}-{}.sqlite",std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    {let mut s=Store::open(&p).unwrap();s.history_journal().create("B",plan()).unwrap();}
+    {let raw=rusqlite::Connection::open(&p).unwrap();raw.execute("UPDATE history_batch SET created_at=0,expires_at=604800 WHERE id='B'",[]).unwrap();}
+    {let mut s=Store::open(&p).unwrap();let mut j=s.history_journal();
+        assert!(matches!(j.get("B"),Err(JournalError::Expired)));assert_eq!(j.purge_expired().unwrap(),1);
+        assert!(matches!(j.get("B"),Err(JournalError::Missing)));}
+    std::fs::remove_file(p).unwrap();
+}
