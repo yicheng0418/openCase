@@ -21,6 +21,7 @@ pub enum StoreError {
     DuplicateCase,
     StaleRevision { expected: i64, actual: i64 },
     RevisionOverflow,
+    StaleGeneration,
     UnsupportedJournal,
     Policy(PolicyError),
     RetentionReviewRequired,
@@ -62,6 +63,7 @@ pub enum Command {
     MarkUnverified { issue: String, state: State, note: String },
     NotApplicable { issue: String, rationale: String },
     Review(Review),
+    Reassess { review: Review, note: String },
     Withdraw { evidence: String, reason: String },
     EraseEvidence { evidence: String },
     PurgeExpired,
@@ -77,7 +79,7 @@ impl Command {
             Self::Verify { .. } => "verify",
             Self::MarkUnverified { .. } => "mark_unverified",
             Self::NotApplicable { .. } => "not_applicable",
-            Self::Review(_) => "review",
+            Self::Review(_) | Self::Reassess { .. } => "review",
             Self::Withdraw { .. } => "withdraw",
             Self::EraseEvidence { .. } | Self::PurgeExpired => "erase_evidence",
             Self::Close => "close",
@@ -105,6 +107,14 @@ impl Command {
             Self::MarkUnverified { issue, state, note } => c.mark_unverified(&issue, state, &note),
             Self::NotApplicable { issue, rationale } => c.mark_not_applicable(&issue, &rationale),
             Self::Review(r) => c.record_review(r),
+            Self::Reassess { review, note } => {
+                // Search silence or denied access cannot trigger this operation.
+                if review.outcome != SearchOutcome::MaterialFound {
+                    return Err(Error::InvalidReview.into());
+                }
+                c.mark_unverified(&review.issue_id, State::Unknown, &note)?;
+                c.record_review(review)
+            }
             Self::Withdraw { evidence, reason } => c.withdraw_evidence(&evidence, &reason),
             Self::EraseEvidence { evidence } => erase_evidence(c, &evidence),
             Self::PurgeExpired => {
@@ -329,8 +339,24 @@ impl Store {
     /// A failed command, stale revision or failed audit insert rolls back everything.
     pub fn apply(&mut self, id: &str, expected: i64, command: Command)
         -> Result<VersionedCase, StoreError> {
+        self.apply_inner(id, expected, None, command)
+    }
+
+    /// New review/UI entry points must bind both generation and revision.
+    pub fn apply_checked(&mut self, id: &str, expected: &crate::context::Cursor, command: Command)
+        -> Result<VersionedCase, StoreError> {
+        self.apply_inner(id, expected.revision, Some(&expected.generation), command)
+    }
+
+    fn apply_inner(&mut self, id:&str, expected:i64, generation:Option<&str>, command:Command)
+        -> Result<VersionedCase,StoreError> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut current = load(&tx, id)?.ok_or(StoreError::MissingCase)?;
+        if let Some(expected_generation)=generation {
+            let actual:String=tx.query_row("SELECT generation FROM case_identity WHERE case_id=?1",
+                [id],|r|r.get(0))?;
+            if actual!=expected_generation{return Err(StoreError::StaleGeneration);}
+        }
         check_revision(expected, current.revision)?;
         let now = legal_guard::unix_now()?;
         if !matches!(&command, Command::PurgeExpired | Command::EraseEvidence { .. }) {

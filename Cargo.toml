@@ -1,6 +1,6 @@
 [package]
 name = "opencase-core"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2021"
 description = "Local-first unresolved issue lifecycle engine (prototype)"
 publish = false

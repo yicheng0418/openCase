@@ -23,3 +23,6 @@ jobs:
       - run: |
           set -o pipefail
           cargo run --quiet --bin opencase-graph-demo | PYTHONPATH=python python -m opencase_ai | python python/tests/check_bridge.py
+      - run: |
+          set -o pipefail
+          cargo run --quiet --bin opencase-graph-demo | PYTHONPATH=python python -m opencase_ai challenge | python python/tests/check_challenger.py
