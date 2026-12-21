@@ -37,7 +37,7 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 4B（2026-12-21）：Phase 4A 的95项 Rust、6项 Python 测试及跨语言集成已通过 CI。新增反向求证任务规划、代际与版本约束的复核写入及事务性人工重新核验；新测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
+Phase 5A（2026-12-21）：Phase 4B 的103项 Rust、13项 Python 测试及2项跨语言集成已通过 CI。新增有界历史窗口、覆盖矩阵、合成承诺/后续声明关联及沉寂复核候选；新测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
 
 - [Phase 1A 实现记录](docs/PHASE-1A.md)
 - [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
@@ -50,6 +50,7 @@ Phase 4B（2026-12-21）：Phase 4A 的95项 Rust、6项 Python 测试及跨语�
 - [Phase 3B 受约束语义识别](docs/PHASE-3B.md)
 - [Phase 4A Rust + Python 证据图谱](docs/PHASE-4A.md)
 - [Phase 4B 反向求证与复核](docs/PHASE-4B.md)
+- [Phase 5A 历史事件回溯](docs/PHASE-5A.md)
 - [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
 

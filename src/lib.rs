@@ -13,6 +13,7 @@ pub mod identity;
 pub mod semantic;
 pub mod graph;
 pub mod challenge;
+pub mod history;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Axis { Fact, Disposition }

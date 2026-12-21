@@ -106,6 +106,8 @@ pub struct Candidate {
 impl Candidate {
     pub fn reference(&self) -> &str { &self.reference }
     pub fn origin(&self) -> &str { &self.origin }
+    pub fn timestamp(&self) -> u64 { self.timestamp }
+    pub fn source_id(&self) -> &str { &self.source_id }
     /// Caller supplies a proposed direction and admission request; neither is a fact finding.
     /// Storage rechecks policy independently; evidence remains pending.
     pub fn propose(&self, evidence_id: &str, direction: Direction,

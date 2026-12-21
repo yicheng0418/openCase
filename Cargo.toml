@@ -1,6 +1,6 @@
 [package]
 name = "opencase-core"
-version = "0.1.10"
+version = "0.1.11"
 edition = "2021"
 description = "Local-first unresolved issue lifecycle engine (prototype)"
 publish = false
@@ -32,3 +32,7 @@ path = "src/bin/local.rs"
 [[bin]]
 name = "opencase-graph-demo"
 path = "src/bin/graph_demo.rs"
+
+[[bin]]
+name = "opencase-history-demo"
+path = "src/bin/history_demo.rs"
