@@ -7,7 +7,9 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-const VERSION: i64 = 4;
+pub mod scheduler;
+
+const VERSION: i64 = 5;
 const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
@@ -181,14 +183,22 @@ impl Store {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
         } else if version == 2 {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
-        } else if version != 3 && version != VERSION {
+        } else if version != 3 && version != 4 && version != VERSION {
             return Err(StoreError::UnsupportedVersion(version));
         }
         if version < 4 {
             tx.execute_batch(include_str!("../migrations/004_history_journal.sql"))?;
         }
+        if version < 5 {
+            tx.execute_batch(include_str!("../migrations/005_review_schedule.sql"))?;
+        }
         tx.commit()?;
         Ok(Self { conn })
+    }
+
+    /// Local review task scheduler. Never executes searches itself.
+    pub fn scheduler(&mut self) -> scheduler::Scheduler<'_> {
+        scheduler::Scheduler::new(&mut self.conn)
     }
 
     /// Borrow the same local database for synthetic historical batches.
