@@ -16,3 +16,10 @@ jobs:
       - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite show DEMO-001
       - run: cargo run --bin opencase-local -- /tmp/opencase-ci.sqlite digest DEMO-001
       - run: cargo test --features network-preview
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: PYTHONPATH=python python -m unittest discover -s python/tests -p 'test_*.py'
+      - run: |
+          set -o pipefail
+          cargo run --quiet --bin opencase-graph-demo | PYTHONPATH=python python -m opencase_ai | python python/tests/check_bridge.py

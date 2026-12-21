@@ -4,7 +4,7 @@ fn issue(id: &str, axis: Axis, min: usize) -> Issue {
     Issue::new(id, "Synthetic question", "Synthetic acceptance criterion", axis, 1, min).unwrap()
 }
 fn evidence(c: &mut Case, issue: &str, id: &str, origin: &str, direction: Direction) {
-    c.add_evidence(Evidence::new(id, "synthetic:source", origin, direction).unwrap()).unwrap();
+    c.add_evidence(Evidence::new(id, &format!("synthetic:{id}"), origin, direction).unwrap()).unwrap();
     c.link_evidence(issue, id).unwrap();
     c.accept_evidence(id, "Fixture review").unwrap();
 }
@@ -118,4 +118,14 @@ fn duplicate_ids_and_zero_weights_are_rejected() {
     c.add_issue(issue("I", Axis::Fact, 1)).unwrap();
     assert_eq!(c.add_issue(issue("I", Axis::Fact, 1)), Err(Error::DuplicateId));
     assert!(Issue::new("I", "Q", "Criterion", Axis::Fact, 0, 1).is_err());
+}
+
+#[test]
+fn same_reference_cannot_inflate_declared_groups() {
+    let mut c=case();c.add_issue(issue("I",Axis::Fact,2)).unwrap();
+    for (id,origin) in [("E1","one"),("E2","two")] {
+        c.add_evidence(Evidence::new(id,"synthetic:same",origin,Direction::Supports).unwrap()).unwrap();
+        c.link_evidence("I",id).unwrap();c.accept_evidence(id,"fixture").unwrap();
+    }
+    assert_eq!(c.verify("I",&["E1","E2"],"fixture"),Err(Error::InsufficientIndependentSources));
 }

@@ -9,7 +9,7 @@ fn main() {
 fn run() -> Result<(), StoreError> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage: opencase-local <database> <init-demo|list|show|purge|digest> [case-id]");
+        eprintln!("Usage: opencase-local <database> <init-demo|list|show|purge|digest|graph> [case-id] [issue-id]");
         return Ok(());
     }
     let mut store = Store::open(&args[1])?;
@@ -34,6 +34,16 @@ fn run() -> Result<(), StoreError> {
                 Ok(r) => println!("{}", serde_json::to_string(&r)?),
                 Err(_) => { eprintln!("Context unavailable"); std::process::exit(1); }
             }
+        }
+        "graph" if args.len() == 5 => {
+            let result=(||{
+                let cur=match context::query(&store,&args[3],Request::Digest).map_err(|_|())?{
+                    context::Response::Digest{digest}=>digest.cursor,_=>return Err(())
+                };
+                let p=store.evidence_graph(&args[3],&args[4],&cur).map_err(|_|())?;
+                serde_json::to_string(&p).map_err(|_|())
+            })();
+            match result{Ok(p)=>println!("{p}"),Err(())=>{eprintln!("Graph unavailable");std::process::exit(1);}}
         }
         "show" if args.len() == 4 => {
             let v = store.get(&args[3])?;

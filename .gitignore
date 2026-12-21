@@ -4,3 +4,7 @@
 *.sqlite-wal
 *.sqlite-shm
 .env
+
+__pycache__/
+*.py[cod]
+.venv/

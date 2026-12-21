@@ -311,6 +311,21 @@ impl Store {
         Ok(out)
     }
 
+    /// Read one issue graph from a consistent, retention-checked snapshot.
+    pub fn evidence_graph(&self,id:&str,issue:&str,expected:&crate::context::Cursor)
+        -> Result<crate::graph::Packet,crate::graph::GraphError>{
+        use crate::graph::{self,GraphError};
+        let tx=self.conn.unchecked_transaction().map_err(StoreError::from)?;
+        let v=load(&tx,id)?.ok_or(StoreError::MissingCase)?;
+        check_current(&v.case,legal_guard::unix_now().map_err(StoreError::from)?)?;
+        let generation:String=tx.query_row("SELECT generation FROM case_identity WHERE case_id=?1",
+            [id],|r|r.get(0)).map_err(StoreError::from)?;
+        if generation!=expected.generation || v.revision!=expected.revision{return Err(GraphError::StaleCursor);}
+        let packet=graph::build(&v.case,issue,expected.clone())?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(packet)
+    }
+
     /// A failed command, stale revision or failed audit insert rolls back everything.
     pub fn apply(&mut self, id: &str, expected: i64, command: Command)
         -> Result<VersionedCase, StoreError> {
@@ -481,16 +496,14 @@ fn validate(c: &Case) -> Result<(), StoreError> {
         if i.decision_note.as_ref().map_or(true, |s| s.trim().is_empty()) {
             return Err(StoreError::InvalidSnapshot);
         }
-        let mut origins = BTreeSet::new();
         for id in &i.accepted_basis {
             if !i.linked.contains(id) { return Err(StoreError::InvalidSnapshot); }
             let e = c.evidence.get(id).ok_or(StoreError::InvalidSnapshot)?;
             if e.status != EvidenceStatus::Accepted || e.direction != Direction::Supports {
                 return Err(StoreError::InvalidSnapshot);
             }
-            origins.insert(&e.origin_group);
         }
-        if origins.len() < i.min_origins || i.linked.iter().any(|id| {
+        if crate::graph::group_count(i.accepted_basis.iter().map(|k| &c.evidence[k])) < i.min_origins || i.linked.iter().any(|id| {
             let e = &c.evidence[id];
             e.status == EvidenceStatus::Accepted && e.direction == Direction::Refutes
         }) { return Err(StoreError::InvalidSnapshot); }

@@ -11,6 +11,7 @@ pub mod source_gateway;
 pub mod content;
 pub mod identity;
 pub mod semantic;
+pub mod graph;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Axis { Fact, Disposition }
@@ -240,7 +241,6 @@ impl Case {
     pub fn verify(&mut self, id: &str, basis: &[&str], note: &str) -> Result<(), Error> {
         if note.trim().is_empty() || basis.is_empty() { return Err(Error::InvalidInput); }
         let issue = self.issues.get(id).ok_or(Error::UnknownIssue)?;
-        let mut origins = BTreeSet::new();
         let mut accepted = BTreeSet::new();
         for key in basis {
             if !issue.linked.contains(*key) { return Err(Error::EvidenceNotLinked); }
@@ -248,14 +248,13 @@ impl Case {
             if e.status != EvidenceStatus::Accepted || e.direction != Direction::Supports {
                 return Err(Error::EvidenceNotAccepted);
             }
-            origins.insert(e.origin_group.as_str());
             accepted.insert((*key).to_string());
         }
         if issue.linked.iter().any(|key| self.evidence.get(key).is_some_and(
             |e| e.status == EvidenceStatus::Accepted && e.direction == Direction::Refutes)) {
             return Err(Error::ConflictingEvidence);
         }
-        if origins.len() < issue.min_origins { return Err(Error::InsufficientIndependentSources); }
+        if graph::group_count(accepted.iter().map(|k| &self.evidence[k])) < issue.min_origins { return Err(Error::InsufficientIndependentSources); }
         let issue = self.issues.get_mut(id).ok_or(Error::UnknownIssue)?;
         issue.state = State::Verified;
         issue.accepted_basis = accepted;
