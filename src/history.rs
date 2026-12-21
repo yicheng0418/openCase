@@ -1,7 +1,8 @@
 //! Phase 5A: bounded offline history scans. All timestamps are UTC epoch seconds.
 //! No automatic event creation, evidence admission, attention measurement or closure.
 use crate::{adapter::{self,Session,Scope,RetrievalStatus},content::IssueKind};
-use serde::Serialize;
+use serde::{Serialize,Deserialize};
+pub mod journal;
 use std::collections::{BTreeMap,BTreeSet};
 
 pub const DAY:u64=86400;
@@ -21,9 +22,10 @@ fn token(s:&str)->bool{
 fn reference(s:&str)->bool{
     s.strip_prefix("synthetic:").is_some_and(|v| !v.is_empty()&&v.len()<=96&&v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.')))
 }
-#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum Role{Promise,ProgressClaim,CompletionClaim,Correction}
-#[derive(Debug,Clone,Serialize)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Marker{
     reference:String,event_key:String,scope_key:String,kind:IssueKind,role:Role,published_at:u64,
     incident_at:Option<u64>,
@@ -39,9 +41,10 @@ impl Marker{
         Ok(Self{reference:r.into(),event_key:event.into(),scope_key:scope.into(),kind,role,published_at,incident_at})
     }
 }
-#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub struct Window{pub from:u64,pub through:u64}
-#[derive(Debug)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plan{from:u64,through:u64,width:u64,sources:Vec<String>,tags:Vec<String>,limit:usize,quiet_seconds:u64}
 impl Plan{
     /// Range is inclusive. Window width is elapsed seconds, not a calendar month.
@@ -70,15 +73,18 @@ impl Plan{
         out
     }
 }
-#[derive(Debug,Serialize)]
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Cell{
     source_id:String,status:RetrievalStatus,returned:usize,matched:Option<usize>,
 }
-#[derive(Debug,Serialize)]
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScanWindow{
     window:Window,cells:Vec<Cell>,unclassified_hits:usize,
 }
-#[derive(Debug,Serialize)]
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report{
     version:u32,from:u64,through:u64,quiet_seconds:u64,source_ids:Vec<String>,tags:Vec<String>,
     windows:Vec<ScanWindow>,markers:Vec<Marker>,complete_cells:usize,total_cells:usize,

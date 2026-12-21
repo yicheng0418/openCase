@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
@@ -181,11 +181,19 @@ impl Store {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
         } else if version == 2 {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
-        } else if version != VERSION {
+        } else if version != 3 && version != VERSION {
             return Err(StoreError::UnsupportedVersion(version));
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("../migrations/004_history_journal.sql"))?;
         }
         tx.commit()?;
         Ok(Self { conn })
+    }
+
+    /// Borrow the same local database for synthetic historical batches.
+    pub fn history_journal(&mut self) -> crate::history::journal::Journal<'_> {
+        crate::history::journal::Journal::new(&mut self.conn)
     }
 
     pub fn create(&mut self, id: &str, title: &str) -> Result<VersionedCase, StoreError> {

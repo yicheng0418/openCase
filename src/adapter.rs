@@ -90,7 +90,7 @@ impl Scope {
         Ok(Self { tags: tags.iter().map(|s| s.to_ascii_lowercase()).collect(), from, through, limit })
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum RetrievalStatus {
     Found, EmptyWithinScope, Truncated, AccessDenied, AccessUnknown,
     Unavailable, RateLimited, Cooldown, BudgetExhausted,
