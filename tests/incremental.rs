@@ -49,6 +49,7 @@ fn new_reference_correction_link_is_explicit_and_same_digest_rejected(){
     assert!(matches!(t.review_correction(&t.cursor().unwrap(),duplicate.id,old.id,CorrectionDecision::Confirmed,true),Err(TrackerError::SameMaterial)));
     let r=t.review_correction(&t.cursor().unwrap(),new.id,old.id,CorrectionDecision::Confirmed,true).unwrap();
     assert_eq!(r.superseded_observation_id,old.id);
+    assert_eq!(r.correction_source_id,"official2");assert_eq!(r.superseded_source_id,"official");
 }
 #[test]
 fn stale_cursor_and_batch_validation_roll_back(){

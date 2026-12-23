@@ -52,7 +52,8 @@ pub struct Observation{
 #[derive(Debug,Clone,Serialize)]
 pub struct CorrectionReview{
     pub id:i64,pub revision:i64,pub correction_observation_id:i64,pub superseded_observation_id:i64,
-    pub correction_reference:String,pub superseded_reference:String,
+    pub correction_source_id:String,pub correction_reference:String,
+    pub superseded_source_id:String,pub superseded_reference:String,
     pub decision:CorrectionDecision,pub reviewed_at:u64,
 }
 #[derive(Debug,Clone,Serialize)]
@@ -133,11 +134,11 @@ fn parse_observation(row:&rusqlite::Row<'_>)->rusqlite::Result<Observation>{
     })
 }
 fn parse_correction(r:&rusqlite::Row<'_>)->rusqlite::Result<CorrectionReview>{
-    let decision:String=r.get(6)?;
+    let decision:String=r.get(8)?;
     let decision=CorrectionDecision::parse(&decision).map_err(|_|rusqlite::Error::InvalidQuery)?;
     Ok(CorrectionReview{id:r.get(0)?,revision:r.get(1)?,correction_observation_id:r.get(2)?,
-        superseded_observation_id:r.get(3)?,correction_reference:r.get(4)?,superseded_reference:r.get(5)?,
-        decision,reviewed_at:r.get(7)?})
+        superseded_observation_id:r.get(3)?,correction_source_id:r.get(4)?,correction_reference:r.get(5)?,
+        superseded_source_id:r.get(6)?,superseded_reference:r.get(7)?,decision,reviewed_at:r.get(9)?})
 }
 const OBS_COLUMNS:&str="id,revision,source_id,source_ref,digest,observed_at,change_kind,version,previous_digest,duplicate_source_id,duplicate_reference";
 
@@ -215,7 +216,7 @@ impl<'a> Tracker<'a>{
         };
         let corrections={
             let mut stmt=tx.prepare("SELECT r.id,r.revision,r.correction_observation_id,r.superseded_observation_id,
-                n.source_ref,o.source_ref,r.decision,r.reviewed_at FROM material_correction_review r
+                n.source_id,n.source_ref,o.source_id,o.source_ref,r.decision,r.reviewed_at FROM material_correction_review r
                 JOIN material_observation n ON n.id=r.correction_observation_id
                 JOIN material_observation o ON o.id=r.superseded_observation_id
                 WHERE r.revision>?1 ORDER BY r.revision LIMIT ?2")?;
@@ -269,14 +270,14 @@ impl<'a> Tracker<'a>{
             params![revision,correction_id,superseded_id,decision.key(),at])?;
         let id=tx.last_insert_rowid();tx.commit()?;
         Ok(CorrectionReview{id,revision,correction_observation_id:correction_id,
-            superseded_observation_id:superseded_id,correction_reference:new_ref,
-            superseded_reference:old_ref,decision,reviewed_at:at})
+            superseded_observation_id:superseded_id,correction_source_id:new_source,correction_reference:new_ref,
+            superseded_source_id:old_source,superseded_reference:old_ref,decision,reviewed_at:at})
     }
     pub fn corrections(&self,limit:usize)->Result<Vec<CorrectionReview>,TrackerError>{
         if limit==0||limit>MAX_RECENT{return Err(TrackerError::InvalidInput);}
         let tx=self.conn.unchecked_transaction()?;
         let mut stmt=tx.prepare("SELECT r.id,r.revision,r.correction_observation_id,r.superseded_observation_id,
-            n.source_ref,o.source_ref,r.decision,r.reviewed_at FROM material_correction_review r
+            n.source_id,n.source_ref,o.source_id,o.source_ref,r.decision,r.reviewed_at FROM material_correction_review r
             JOIN material_observation n ON n.id=r.correction_observation_id
             JOIN material_observation o ON o.id=r.superseded_observation_id
             ORDER BY r.revision DESC LIMIT ?1")?;
