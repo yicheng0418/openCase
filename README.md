@@ -37,7 +37,7 @@ OpenCase 是用户自主部署的工具，不是新闻媒体、公共事件发�
 
 ## 状态
 
-Phase 6A（2026-12-21）：Phase 5B 的120项 Rust、20项 Python 测试及3项跨语言集成已通过 CI。新增事项级周期复核计划、持久化任务领取、有限重试、暂停及异常恢复；新增测试以 Actions 结果为准。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
+Phase 6B（2026-12-23）：Phase 6A 的128项 Rust、20项 Python 测试及3项跨语言集成已通过 CI。新增来源材料指纹、首次/重复/变化识别、人工更正关联、增量记录清理及本地持久化；本轮新增10项 Rust 测试，CI 待验收。真实来源未获批准、未接入真实事件，AI、桌面看板及完整法律审查尚未完成。拟采用 Tauri、React/TypeScript 和 Apache-2.0（正式许可证待确认）。法律设计不构成法律意见或合规保证。
 
 - [Phase 1A 实现记录](docs/PHASE-1A.md)
 - [Phase 1B 实现与运行说明](docs/PHASE-1B.md)
@@ -53,6 +53,7 @@ Phase 6A（2026-12-21）：Phase 5B 的120项 Rust、20项 Python 测试及3项�
 - [Phase 5A 历史事件回溯](docs/PHASE-5A.md)
 - [Phase 5B 历史批次与候选复核](docs/PHASE-5B.md)
 - [Phase 6A 持久化复核调度](docs/PHASE-6A.md)
+- [Phase 6B 增量追踪引擎](docs/PHASE-6B.md)
 - [CI 测试](https://github.com/yicheng0418/openCase/actions)
 
 

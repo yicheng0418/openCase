@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
 pub mod scheduler;
+pub mod incremental;
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 const SNAPSHOT_VERSION: u32 = 2;
 
 #[derive(Debug)]
@@ -183,7 +184,7 @@ impl Store {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
         } else if version == 2 {
             tx.execute_batch(include_str!("../migrations/003_candidate_origin.sql"))?;
-        } else if version != 3 && version != 4 && version != VERSION {
+        } else if version != 3 && version != 4 && version != 5 && version != VERSION {
             return Err(StoreError::UnsupportedVersion(version));
         }
         if version < 4 {
@@ -192,8 +193,16 @@ impl Store {
         if version < 5 {
             tx.execute_batch(include_str!("../migrations/005_review_schedule.sql"))?;
         }
+        if version < 6 {
+            tx.execute_batch(include_str!("../migrations/006_incremental_tracker.sql"))?;
+        }
         tx.commit()?;
         Ok(Self { conn })
+    }
+
+    /// Incremental material tracker. Stores fingerprints and metadata only.
+    pub fn incremental_tracker(&mut self) -> incremental::Tracker<'_> {
+        incremental::Tracker::new(&mut self.conn)
     }
 
     /// Local review task scheduler. Never executes searches itself.
