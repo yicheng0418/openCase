@@ -44,7 +44,7 @@ fn new_reference_correction_link_is_explicit_and_same_digest_rejected(){
     let same=material("media","notice","旧内容。");let b=material("official2","notice","正式更正后的内容。");
     let old={let mut t=s.incremental_tracker();t.observe(&t.cursor().unwrap(),"official",&a).unwrap().observations.remove(0)};
     let duplicate={let mut t=s.incremental_tracker();t.observe(&t.cursor().unwrap(),"media",&same).unwrap().observations.remove(0)};
-    let new={let mut t=s.incremental_tracker();t.observe(&t.cursor().unwrap(),"official",&b).unwrap().observations.remove(0)};
+    let new={let mut t=s.incremental_tracker();t.observe(&t.cursor().unwrap(),"official2",&b).unwrap().observations.remove(0)};
     let mut t=s.incremental_tracker();
     assert!(matches!(t.review_correction(&t.cursor().unwrap(),duplicate.id,old.id,CorrectionDecision::Confirmed,true),Err(TrackerError::SameMaterial)));
     let r=t.review_correction(&t.cursor().unwrap(),new.id,old.id,CorrectionDecision::Confirmed,true).unwrap();
